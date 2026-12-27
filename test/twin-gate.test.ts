@@ -7,6 +7,7 @@ import {
   type TwinGateConfig, type TwinTickInput,
   checkTwinGateConfig, initTwinGate, stepTwinGate,
 } from '../per-shard/twin-gate';
+import { rollbackTickFloor } from '../per-shard/twin-planning';
 import { lcg, poisson } from './_seeded';
 
 const CFG: TwinGateConfig = {
@@ -152,3 +153,35 @@ test('outcome-dependent missingness at the proceed boundary never clears a false
   }
   assert.notEqual(verdict, 'proceed');
 });
+
+// ── the tick floor through the gate (plan 2026-12-26-twin-tick-floor-h) ────────────────────────────
+
+
+for (const n of [1, 2, 3]) {
+  const threshold = n / 0.05; // 20, 40, 60
+  const floor = rollbackTickFloor({ threshold, nullMean: 0.5 });
+
+  test(`floor: ${n} sign metric(s), canary worse on every tick — extend through tick ${floor}, rollback at ${floor + 1}`, () => {
+    const metrics = Array.from({ length: n }, (_, i) => ({ id: `m${i}`, kind: 'sign' as const, worse: 'higher' as const, tolerance: 0.2 }));
+    const cfg: TwinGateConfig = { metrics, alphaRollback: 0.05, alphaProceed: 1e-12, alphaSrm: 1e-12, canaryWeight: 0.5, maxTicks: 100 };
+    let s = initTwinGate(cfg);
+    const observations = Object.fromEntries(metrics.map((m) => [m.id, { canary: 2, control: 1 }]));
+    for (let t = 1; t <= floor + 1; t++) {
+      const r = stepTwinGate(cfg, s, { canaryRequests: 1000, controlRequests: 1000, observations });
+      s = r.state;
+      assert.equal(r.decision.verdict, t <= floor ? 'extend' : 'rollback', `tick ${t}`);
+    }
+  });
+
+  test(`floor: ${n} rate metric(s), every bad event on the canary at equal totals — extend through tick ${floor}, rollback at ${floor + 1}`, () => {
+    const metrics = Array.from({ length: n }, (_, i) => ({ id: `r${i}`, kind: 'rate' as const, worse: 'higher' as const, tolerance: 0.5 }));
+    const cfg: TwinGateConfig = { metrics, alphaRollback: 0.05, alphaProceed: 1e-12, alphaSrm: 1e-12, canaryWeight: 0.5, maxTicks: 100 };
+    let s = initTwinGate(cfg);
+    const observations = Object.fromEntries(metrics.map((m) => [m.id, { canaryEvents: 1000, canaryTotal: 1000, controlEvents: 0, controlTotal: 1000 }]));
+    for (let t = 1; t <= floor + 1; t++) {
+      const r = stepTwinGate(cfg, s, { canaryRequests: 1000, controlRequests: 1000, observations });
+      s = r.state;
+      assert.equal(r.decision.verdict, t <= floor ? 'extend' : 'rollback', `tick ${t}`);
+    }
+  });
+}

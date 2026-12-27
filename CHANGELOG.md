@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`rollbackTickFloor` and `ticksToDetectLimit`** (`per-shard/twin-planning.ts`): two planning helpers that
+  state what the cap on the paired bet (`PAIRED_BET_MAX_FRACTION`) implies. One tick multiplies the rollback
+  wealth by at most 1 + FRACTION·(1 − m)/m (1.5 at the equal split), so no twin session rolls back before
+  tick ⌈ln(threshold) / ln 1.5⌉: 8, 10 and 11 at thresholds 20, 40 and 60. And `ticksToDetect` has a positive
+  limit in bad events per tick: 83.0, 38.8 and 24.1 ticks for odds ratios 1.2, 1.5 and 2 at the equal split
+  and threshold 40, so no odds ratio below about 1.29 is plannable inside 60 ticks at any traffic. Both are
+  power statements; no detector, null or threshold changes. `ticksToDetect` now reads the cap from the
+  constant where it restated 0.5. Tests: `test/twin-planning.test.ts`, `test/twin-gate.test.ts` (the floor
+  through `stepTwinGate` at one, two and three metrics). Plan: `docs/superpowers/plans/2026-12-26-twin-tick-floor-h.md`.
+
 - **ADR 0042 REJECTED — the two-sample betting kind between the twin's arms** (`detectors/twin-two-sample.ts`,
   study `2026-10-twin-two-sample`, T1, ship rule NOT MET; DeploySignal replay `2026-10-twin-two-sample-replay`
   7/44 and 12/100 false rollbacks on real A/A runs). Under per-arm memory the predictable witness learns the

@@ -7,6 +7,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const node_test_1 = require("node:test");
 const strict_1 = __importDefault(require("node:assert/strict"));
 const twin_gate_1 = require("../per-shard/twin-gate");
+const twin_planning_1 = require("../per-shard/twin-planning");
 const _seeded_1 = require("./_seeded");
 const CFG = {
     metrics: [
@@ -143,4 +144,31 @@ function run(cfg, rng, mult, shift) {
     }
     strict_1.default.notEqual(verdict, 'proceed');
 });
+// ── the tick floor through the gate (plan 2026-12-26-twin-tick-floor-h) ────────────────────────────
+for (const n of [1, 2, 3]) {
+    const threshold = n / 0.05; // 20, 40, 60
+    const floor = (0, twin_planning_1.rollbackTickFloor)({ threshold, nullMean: 0.5 });
+    (0, node_test_1.test)(`floor: ${n} sign metric(s), canary worse on every tick — extend through tick ${floor}, rollback at ${floor + 1}`, () => {
+        const metrics = Array.from({ length: n }, (_, i) => ({ id: `m${i}`, kind: 'sign', worse: 'higher', tolerance: 0.2 }));
+        const cfg = { metrics, alphaRollback: 0.05, alphaProceed: 1e-12, alphaSrm: 1e-12, canaryWeight: 0.5, maxTicks: 100 };
+        let s = (0, twin_gate_1.initTwinGate)(cfg);
+        const observations = Object.fromEntries(metrics.map((m) => [m.id, { canary: 2, control: 1 }]));
+        for (let t = 1; t <= floor + 1; t++) {
+            const r = (0, twin_gate_1.stepTwinGate)(cfg, s, { canaryRequests: 1000, controlRequests: 1000, observations });
+            s = r.state;
+            strict_1.default.equal(r.decision.verdict, t <= floor ? 'extend' : 'rollback', `tick ${t}`);
+        }
+    });
+    (0, node_test_1.test)(`floor: ${n} rate metric(s), every bad event on the canary at equal totals — extend through tick ${floor}, rollback at ${floor + 1}`, () => {
+        const metrics = Array.from({ length: n }, (_, i) => ({ id: `r${i}`, kind: 'rate', worse: 'higher', tolerance: 0.5 }));
+        const cfg = { metrics, alphaRollback: 0.05, alphaProceed: 1e-12, alphaSrm: 1e-12, canaryWeight: 0.5, maxTicks: 100 };
+        let s = (0, twin_gate_1.initTwinGate)(cfg);
+        const observations = Object.fromEntries(metrics.map((m) => [m.id, { canaryEvents: 1000, canaryTotal: 1000, controlEvents: 0, controlTotal: 1000 }]));
+        for (let t = 1; t <= floor + 1; t++) {
+            const r = (0, twin_gate_1.stepTwinGate)(cfg, s, { canaryRequests: 1000, controlRequests: 1000, observations });
+            s = r.state;
+            strict_1.default.equal(r.decision.verdict, t <= floor ? 'extend' : 'rollback', `tick ${t}`);
+        }
+    });
+}
 //# sourceMappingURL=twin-gate.test.js.map
